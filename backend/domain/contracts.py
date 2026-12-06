@@ -2,7 +2,7 @@
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import BaseModel,ConfigDict,Field
+from pydantic import BaseModel,ConfigDict,Field,field_validator
 
 Code = Annotated[str, Field(min_length=2,max_length=45,pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]+$")]
 Signal = Annotated[float,Field(ge=0,le=100,multiple_of=.0001)]
@@ -56,3 +56,40 @@ class ReleaseInput(Input):
     exposure: int = Field(gt=0)
     fitted_serial: Code
     seating_ref: Code
+
+
+class Shift(StrEnum):
+    DAY = "day"
+    NIGHT = "night"
+
+
+class EnduranceOrderInput(Input):
+    code: Code
+    room: Code
+    lamp_serial: Code
+    paper_batch: Code
+    paper_pairs: int = Field(gt=0, le=200)
+    minutes: list[float] = Field(min_length=1, max_length=20)
+
+    @field_validator("minutes")
+    @classmethod
+    def _minutes_in_meter_range(cls, values):
+        if any(not 0 < value <= 45 for value in values):
+            raise ValueError("each gear must be greater than 0 and at most 45 minutes")
+        return values
+
+
+class EnduranceFogInput(Signals):
+    pass
+
+
+class EnduranceClaimInput(Input):
+    shift: Shift
+
+
+class EnduranceResultInput(Input):
+    pair_id: int = Field(gt=0)
+    control_ref: Code
+    exposed_ref: Code
+    control_density: float = Field(ge=0, le=3, multiple_of=.0001)
+    exposed_density: float = Field(ge=0, le=3, multiple_of=.0001)

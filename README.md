@@ -29,6 +29,17 @@ docker compose exec -T backend python -m scripts.seed_demo
 
 读 `GET /darkrooms/RED-HALL`。 用 `POST /filter-trials` 开案，在试验子路径 `/photometer`、`/fog-model`、`/paper-exposure` 和 `/replacement` 依次提交，或读取 `GET /jobs/{id}`、`GET /filter-trials/{code}`。
 
+## 相纸耐照档位（换片复照）
+
+换片复照需要回答"这批纸在当前灯光下最长能照几分钟"。`POST /paper-endurance` 开单，固定同一房间灯光（当前装片序号）与同一相纸批，给出试纸对数配额 `paper_pairs` 和分钟档位 `minutes`。
+
+1. `POST /paper-endurance/{code}/fog-prediction` 提交一次三通道读数，按各档位用同一套 PCR 增雾模型给出逐档预测（预测增雾加 RMSE 不超过 0.050 视为预测合格）。
+2. `POST /paper-endurance/{code}/claims` 领用下一对试纸。规划器综合预测与已回实测选档：优先选可达的最高预测合格档以尽早试出极限；只要还有更高的未试档位，就始终预留一对试纸不花在低档上；已领用未回录、已实测和已撤档的档位不会重复领用。
+3. 两班同时领用在订单行上串行（`FOR UPDATE`），最后一对试纸只会成功开出一次，第二次领用返回 409。
+4. `POST /paper-endurance/{code}/results` 凭领用号回录对照/曝光纸条密度。只认同批纸、同一灯光下的实测；反向对照（曝光片密度低于对照片超过 0.010）拒收。
+5. 迟到的短档超雾记录会撤回该档及更长的全部已认定合格档（`accepted=false` 并记录撤回来源）；更短档位仍可继续试。
+6. `GET /paper-endurance/{code}` 查单：返回仍然合格的最长实测分钟数 `qualified_minutes`；没有合格档时为 `null` 且 `verdict=undetermined`（未定）。试纸全部领走后订单置 `exhausted`。
+
 | 技术 | 用途 |
 |---|---|
 | Python 3.12 / FastAPI | 资产、相纸和换装接口 |
@@ -58,9 +69,12 @@ docker compose exec -T backend python -m scripts.seed_demo
 │   │   ├── filter_calibration.py  提交相纸起雾预测，复核试照证据后签发换档
 │   │   ├── principal_response.py  用主成分回归估计相纸起雾程度
 │   │   ├── exposure_trials.py     管理相纸批次和对照试照
+│   │   ├── endurance_plan.py      耐照档位选择、短档超雾撤档与最长合格档的纯规则
+│   │   ├── paper_endurance.py     耐照订单、试纸领用并发与实测认定
 │   │   ├── installation.py        核对已用滤片、候选滤片及实体灯框的兼容性
 │   │   ├── tasks.py               为 worker 注册本项目的异步任务
 │   │   └── seed.py                准备业务演示数据
+│   ├── tests/                     规划纯函数单测、真实 PostgreSQL 集成与 API 冒烟
 │   ├── migrations/                按编号执行的 PostgreSQL 迁移，覆盖暗房器材、滤片曝光与换装凭证
 │   │   └── 001_core.sql           创建账号、审计事件和任务队列表
 │   └── scripts/                   演示环境初始化命令

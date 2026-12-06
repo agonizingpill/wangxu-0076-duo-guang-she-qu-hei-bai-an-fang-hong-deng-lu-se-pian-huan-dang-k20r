@@ -3,8 +3,24 @@ from fastapi import APIRouter,Depends
 
 from core.access import allow
 from core.db import transaction
-from domain import exposure_trials,filter_calibration,installation,photometric_evidence
-from domain.contracts import CalibrateInput,CouponInput,PhotometerInput,ReleaseInput,TrialInput
+from domain import (
+    exposure_trials,
+    filter_calibration,
+    installation,
+    paper_endurance,
+    photometric_evidence,
+)
+from domain.contracts import (
+    CalibrateInput,
+    CouponInput,
+    EnduranceClaimInput,
+    EnduranceFogInput,
+    EnduranceOrderInput,
+    EnduranceResultInput,
+    PhotometerInput,
+    ReleaseInput,
+    TrialInput,
+)
 
 router=APIRouter(tags=["暗房滤片与复照"])
 
@@ -60,3 +76,34 @@ def paper(code: str,body: CouponInput,actor=Depends(allow("operator","admin"))):
 def swap(code: str,body: ReleaseInput,actor=Depends(allow("admin"))):
     with transaction() as c:
         return filter_calibration.sign(c,code,body,actor["username"])
+
+
+@router.post("/paper-endurance",status_code=201)
+def open_endurance(body: EnduranceOrderInput,actor=Depends(allow("operator","admin"))):
+    with transaction() as c:
+        return paper_endurance.create_order(c,body,actor["username"])
+
+
+@router.get("/paper-endurance/{code}")
+def endurance(code: str,_actor=Depends(allow())):
+    with transaction() as c:
+        return paper_endurance.summary(c,code)
+
+
+@router.post("/paper-endurance/{code}/fog-prediction",status_code=201)
+def endurance_fog(code: str,body: EnduranceFogInput,_actor=Depends(allow("operator","admin"))):
+    with transaction() as c:
+        reading={"blue":body.blue,"green":body.green,"red":body.red,"minutes":body.minutes}
+        return {"predictions":paper_endurance.predict(c,code,reading)}
+
+
+@router.post("/paper-endurance/{code}/claims",status_code=201)
+def endurance_claim(code: str,body: EnduranceClaimInput,actor=Depends(allow("operator","admin"))):
+    with transaction() as c:
+        return paper_endurance.claim(c,code,body,actor["username"])
+
+
+@router.post("/paper-endurance/{code}/results",status_code=201)
+def endurance_result(code: str,body: EnduranceResultInput,actor=Depends(allow("operator","admin"))):
+    with transaction() as c:
+        return paper_endurance.record_result(c,code,body,actor["username"])
